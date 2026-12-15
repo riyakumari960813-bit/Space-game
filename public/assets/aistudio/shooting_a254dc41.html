@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Starfighter</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <div class="hud">
+        <div>SCORE: <span id="score">0</span></div>
+        <div>P1: <span id="lives">♥♥♥</span></div>
+        <div id="p2box" hidden>P2: <span id="lives2" class="p2">♥♥♥</span></div>
+        <div>BEST: <span id="best">0</span></div>
+    </div>
+
+    <canvas id="game" width="480" height="640"></canvas>
+
+    <div class="buttons">
+        <button id="bombBtn" type="button">💣 Bomb</button>
+        <button id="pauseBtn" type="button">⏸ Pause</button>
+        <button id="soundBtn" type="button">🔊 Sound</button>
+    </div>
+
+    <div class="controls">
+        <b>P1:</b> WASD (+ arrows in 1-player) or drag · <b>Space</b> shoot · <b>B</b> bomb<br>
+        <b>P2:</b> Arrows · <b>Enter</b> shoot · <b>Right Shift</b> bomb &nbsp;|&nbsp; <b>P</b> pause · <b>M</b> mute
+    </div>
+
+    <script src="script.js"></script>
+</body>
+
+</html>

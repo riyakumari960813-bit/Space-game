@@ -1,0 +1,78 @@
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background: #070913;
+    color: #e2e8f0;
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow-x: hidden;
+    user-select: none;
+}
+
+.hud {
+    width: 480px;
+    max-width: 95vw;
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 4px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+
+.hud span {
+    color: #38bdf8;
+}
+
+.hud span.p2 {
+    color: #4ade80;
+}
+
+canvas {
+    display: block;
+    background: radial-gradient(circle at top, #0f172a 0%, #05070f 100%);
+    border: 2px solid #1e293b;
+    border-radius: 10px;
+    box-shadow: 0 0 30px rgba(56, 189, 248, 0.15);
+    /* fit both the width and the height of the screen */
+    width: min(480px, 95vw, calc((100vh - 150px) * 0.75));
+    min-width: 280px;
+    height: auto;
+    aspect-ratio: 480 / 640;
+    touch-action: none;
+}
+
+.buttons {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.buttons button {
+    background: #111827;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 6px 14px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.controls {
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: #94a3b8;
+    text-align: center;
+    padding: 0 10px;
+}
