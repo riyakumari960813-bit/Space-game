@@ -18,6 +18,7 @@ import type {
 } from '../services/crazygames';
 
 interface PilotConsoleProps {
+  initialTab?: 'coop' | 'ranks';
   account: LinkedAccountProfile | null;
   progress: ProgressSaveData;
   leaderboard: LeaderboardEntry[];
@@ -39,6 +40,7 @@ interface PilotConsoleProps {
 }
 
 export const PilotConsole: React.FC<PilotConsoleProps> = ({
+  initialTab = 'coop',
   account,
   progress,
   leaderboard,
@@ -58,7 +60,7 @@ export const PilotConsole: React.FC<PilotConsoleProps> = ({
   onStartOnlineMatch,
   onLeaveRoom,
 }) => {
-  const [activeTab, setActiveTab] = useState<'coop' | 'ranks'>('coop');
+  const [activeTab, setActiveTab] = useState<'coop' | 'ranks'>(initialTab);
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
   const [editingName, setEditingName] = useState(false);

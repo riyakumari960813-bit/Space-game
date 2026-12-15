@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Bomb,
   Check,
   Copy,
@@ -7,10 +8,12 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
   Wifi,
+  X,
 } from 'lucide-react';
 import { PilotConsole } from './components/PilotConsole';
 import {
@@ -45,6 +48,12 @@ import { multiplayerClient } from './services/multiplayer';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [arenaSize, setArenaSize] = useState<{ w: number; h: number; scale: number }>({
+    w: GAME_W,
+    h: GAME_H,
+    scale: 1,
+  });
 
   // Core game refs for 60fps loop without React re-render overhead
   const simRef = useRef<SimulationState | null>(null);
@@ -82,7 +91,7 @@ export default function App() {
   const [audioMuted, setAudioMuted] = useState(soundEngine.isMuted());
   const [sdkMuted, setSdkMuted] = useState(soundEngine.isSdkMuted());
   const [autoFireMobile, setAutoFireMobile] = useState<boolean>(progress.autoFireMobile);
-  const [mobilePanel, setMobilePanel] = useState<'play' | 'online' | 'profile'>('play');
+  const [activeModal, setActiveModal] = useState<'coop' | 'ranks' | null>(null);
 
   // Multiplayer lobby state
   const [lobby, setLobby] = useState<NetworkLobbySnapshot | null>(null);
@@ -109,6 +118,33 @@ export default function App() {
       setSdkMuted(soundEngine.isSdkMuted());
     });
     return unsub;
+  }, []);
+
+  // Measure available stage area and scale the 480x640 game viewport to fit with zero scrolling
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const availW = el.clientWidth;
+      const availH = el.clientHeight;
+      if (availW <= 0 || availH <= 0) return;
+      const scale = Math.min(availW / GAME_W, availH / GAME_H);
+      setArenaSize({
+        w: Math.max(120, Math.floor(GAME_W * scale)),
+        h: Math.max(160, Math.floor(GAME_H * scale)),
+        scale,
+      });
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    window.addEventListener('resize', updateSize);
+    window.visualViewport?.addEventListener('resize', updateSize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateSize);
+      window.visualViewport?.removeEventListener('resize', updateSize);
+    };
   }, []);
 
   const syncWithBackend = useCallback(async (currentProgress: ProgressSaveData) => {
@@ -244,7 +280,7 @@ export default function App() {
                 : 'LOBBY'
           );
           setConnecting(false);
-          setMobilePanel('play');
+          setActiveModal(null);
         },
         onLobby: (updatedLobby) => {
           setLobby(updatedLobby);
@@ -252,7 +288,7 @@ export default function App() {
             setPhase('LOBBY');
           } else if (updatedLobby.status === 'PLAYING') {
             setPhase('PLAYING');
-            setMobilePanel('play');
+            setActiveModal(null);
             crazyGames.gameplayStart();
           } else if (updatedLobby.status === 'PAUSED') {
             setPhase('PAUSED');
@@ -266,7 +302,7 @@ export default function App() {
           simRef.current = serverSim;
           if (serverSim.phase === 'PLAYING' && prevPhase !== 'PLAYING') {
             scoreSubmittedRef.current = false;
-            setMobilePanel('play');
+            setActiveModal(null);
             crazyGames.gameplayStart();
           }
           consumeEvents(events);
@@ -688,7 +724,7 @@ export default function App() {
     if (ok) multiplayerClient.joinRoom(code, pilotDisplayName, pilotAvatar);
   };
 
-  const handleLeaveRoom = () => {
+  const handleLeaveRoom = useCallback(() => {
     crazyGames.hideInviteButton();
     multiplayerClient.disconnect();
     setLobby(null);
@@ -696,7 +732,20 @@ export default function App() {
     setMode('solo');
     setPhase('MENU');
     crazyGames.gameplayStop();
-  };
+  }, []);
+
+  const handleExitToMenu = useCallback(() => {
+    setActiveModal(null);
+    pointerRef.current.active = false;
+    pointerRef.current.pointerId = null;
+    if (modeRef.current === 'online') {
+      handleLeaveRoom();
+    } else {
+      simRef.current = null;
+      crazyGames.gameplayStop();
+      setPhase('MENU');
+    }
+  }, [handleLeaveRoom]);
 
   const handleCopyLobbyInvite = async () => {
     if (!lobby) return;
@@ -721,99 +770,106 @@ export default function App() {
   const inviteUrl = lobby ? crazyGames.getInviteLink(lobby.roomCode) : '';
 
   return (
-    <div className="min-h-[100dvh] bg-[#070913] text-slate-100 flex flex-col">
+    <div className="fixed inset-0 w-full overflow-hidden bg-[#070913] text-slate-100 flex flex-col select-none pb-[env(safe-area-inset-bottom)]">
       {/* Compact Header */}
-      <header className="w-full border-b border-slate-800/80 bg-[#090d1a]/95">
-        <div className="mx-auto flex max-w-[1160px] items-center justify-between gap-4 px-4 py-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (mode === 'online') handleLeaveRoom();
-              else {
-                crazyGames.gameplayStop();
-                setPhase('MENU');
-              }
-            }}
-            className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-sky-400 whitespace-nowrap shrink-0 hover:text-sky-300 transition-colors"
-          >
-            NEON STARFIGHTER
-          </button>
-
-          <div className="hidden sm:flex items-center gap-4 text-xs text-slate-400">
-            <span>{mode === 'online' ? 'Online Co-op' : mode === 'local2p' ? 'Local 2P' : 'Solo Arcade'}</span>
-            <span aria-hidden="true">·</span>
-            <span>{pilotDisplayName}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono text-slate-200 tabular-nums">
-              BEST {bestDisplay.toLocaleString()}
-            </span>
+      <header className="shrink-0 w-full border-b border-slate-800/80 bg-[#090d1a]/95">
+        <div className="mx-auto flex max-w-[900px] items-center justify-between gap-2 px-3 sm:px-4 py-1.5">
+          <div className="flex items-center gap-2 min-w-0">
+            {phase !== 'MENU' && (
+              <button
+                type="button"
+                onClick={handleExitToMenu}
+                aria-label="Back to Menu"
+                className="min-h-[34px] rounded-lg border border-slate-600 bg-slate-800/95 px-2.5 py-1 text-xs font-bold text-slate-100 hover:border-sky-400 hover:text-sky-300 transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 touch-manipulation"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Menu</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleExitToMenu}
+              className="font-display text-sm sm:text-lg font-extrabold tracking-tight text-sky-400 whitespace-nowrap truncate hover:text-sky-300 transition-colors"
+            >
+              NEON STARFIGHTER
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 lg:hidden">
-            <div className="flex rounded-lg bg-slate-900 p-0.5 border border-slate-800">
-              {(['play', 'online', 'profile'] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setMobilePanel(tab)}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md capitalize transition-colors whitespace-nowrap ${
-                    mobilePanel === tab
-                      ? 'bg-sky-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {tab === 'online' ? 'Co-op' : tab}
-                </button>
-              ))}
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {(phase === 'MENU' || phase === 'LOBBY' || lobby) && (
+              <button
+                type="button"
+                onClick={() => setActiveModal('coop')}
+                className="min-h-[34px] rounded-lg border border-slate-700 bg-slate-900 px-2.5 sm:px-3 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-500/50 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Wifi className="h-3.5 w-3.5" />
+                <span>{lobby ? `Room ${lobby.roomCode}` : 'Co-op'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setActiveModal('ranks')}
+              className="min-h-[34px] rounded-lg border border-slate-700 bg-slate-900 px-2.5 sm:px-3 py-1 text-xs font-semibold text-slate-200 hover:border-sky-500/50 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Trophy className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden sm:inline">{pilotDisplayName} ·</span>
+              <span className="font-mono text-sky-400 tabular-nums">
+                {bestDisplay.toLocaleString()}
+              </span>
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-[1160px] flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,520px)_1fr] lg:items-start gap-6 px-3 sm:px-6 py-3 sm:py-5">
-        {/* Game Stage Column */}
-        <section
-          className={`flex flex-col items-center w-full ${
-            mobilePanel !== 'play' ? 'hidden lg:flex' : 'flex'
-          }`}
+      {/* Full-Screen Auto-Fitting Arena (Zero Scroll) */}
+      <main className="flex-1 min-h-0 w-full flex flex-col items-center px-2 sm:px-4 py-1.5 gap-1.5 overflow-hidden">
+        {/* Live Score & Lives HUD */}
+        <div
+          className="shrink-0 w-full flex items-center justify-between px-1 text-xs sm:text-sm font-bold tracking-wide"
+          style={{ maxWidth: Math.max(arenaSize.w, 380) }}
         >
-          {/* Live Score & Lives HUD */}
-          <div className="w-full max-w-[480px] flex items-center justify-between px-1 pb-2 text-xs sm:text-sm font-bold tracking-wide">
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-400">SCORE</span>
-              <span className="font-mono text-sky-400 tabular-nums">
-                {hud.score.toLocaleString()}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div>
-                <span className="text-slate-400 mr-1">P1</span>
-                <span className="text-sky-400">
-                  {hud.p1Lives > 0 ? '♥'.repeat(hud.p1Lives) : '✖'}
-                </span>
-              </div>
-              {hud.twoPlayer && (
-                <div>
-                  <span className="text-slate-400 mr-1">P2</span>
-                  <span className="text-emerald-400">
-                    {hud.p2Lives > 0 ? '♥'.repeat(hud.p2Lives) : '✖'}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-400">BEST</span>
-              <span className="font-mono text-amber-400 tabular-nums">
-                {bestDisplay.toLocaleString()}
-              </span>
-            </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400">SCORE</span>
+            <span className="font-mono text-sky-400 tabular-nums">
+              {hud.score.toLocaleString()}
+            </span>
           </div>
 
-          {/* Canvas Arena */}
-          <div className="relative w-full max-w-[480px] flex justify-center">
+          <div className="flex items-center gap-3">
+            <div>
+              <span className="text-slate-400 mr-1">P1</span>
+              <span className="text-sky-400">
+                {hud.p1Lives > 0 ? '♥'.repeat(hud.p1Lives) : '✖'}
+              </span>
+            </div>
+            {hud.twoPlayer && (
+              <div>
+                <span className="text-slate-400 mr-1">P2</span>
+                <span className="text-emerald-400">
+                  {hud.p2Lives > 0 ? '♥'.repeat(hud.p2Lives) : '✖'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400">BEST</span>
+            <span className="font-mono text-amber-400 tabular-nums">
+              {bestDisplay.toLocaleString()}
+            </span>
+          </div>
+        </div>
+
+        {/* Dynamic ResizeObserver Stage: fits 100% of any screen without scrolling */}
+        <div
+          ref={stageRef}
+          className="relative flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden"
+        >
+          <div
+            className="relative overflow-hidden rounded-xl border-2 border-slate-800 bg-[radial-gradient(circle_at_top,#0f172a_0%,#05070f_100%)] shadow-[0_0_32px_rgba(56,189,248,0.14)]"
+            style={{ width: arenaSize.w, height: arenaSize.h }}
+          >
             <canvas
               ref={canvasRef}
               width={GAME_W}
@@ -822,44 +878,44 @@ export default function App() {
               onPointerMove={onCanvasPointerMove}
               onPointerUp={onCanvasPointerEnd}
               onPointerCancel={onCanvasPointerEnd}
-              style={{
-                width: 'min(480px, 95vw, calc((100dvh - 185px) * 0.75))',
-              }}
-              className="block aspect-[3/4] min-w-[280px] rounded-xl border-2 border-slate-800 bg-[radial-gradient(circle_at_top,#0f172a_0%,#05070f_100%)] shadow-[0_0_32px_rgba(56,189,248,0.14)] touch-none select-none"
+              className="h-full w-full block touch-none select-none"
             />
 
-            {/* MENU / GAMEOVER / LOBBY / PAUSED Overlay */}
+            {/* Proportionally Scaled 480x640 Overlay: never overflows or scrolls on any screen */}
             {phase !== 'PLAYING' && (
               <div
-                className={`absolute inset-0 flex items-center justify-center p-4 rounded-xl ${
+                className={`absolute top-0 left-0 flex items-center justify-center p-7 overflow-hidden ${
                   phase === 'MENU'
                     ? 'bg-[#070913]/52'
                     : 'bg-[#070913]/78 backdrop-blur-[2px]'
                 }`}
+                style={{
+                  width: GAME_W,
+                  height: GAME_H,
+                  transform: `scale(${arenaSize.scale})`,
+                  transformOrigin: 'top left',
+                }}
               >
                 {phase === 'PAUSED' && (
-                  <div className="w-full max-w-xs text-center space-y-4">
-                    <h2 className="font-display text-3xl font-extrabold text-slate-100">
+                  <div className="w-full max-w-[340px] text-center space-y-5">
+                    <h2 className="font-display text-4xl font-extrabold text-slate-100">
                       PAUSED
                     </h2>
                     <p className="text-sm text-slate-400">
                       Press P or tap Resume to continue
                     </p>
-                    <div className="flex flex-col gap-2.5">
+                    <div className="flex flex-col gap-3">
                       <button
                         type="button"
                         onClick={togglePause}
-                        className="min-h-[46px] w-full rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-bold text-slate-950 hover:bg-sky-400 transition-colors"
+                        className="h-[52px] w-full rounded-xl bg-sky-500 px-5 text-base font-bold text-slate-950 hover:bg-sky-400 transition-colors"
                       >
                         Resume Mission
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (mode === 'online') handleLeaveRoom();
-                          else setPhase('MENU');
-                        }}
-                        className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-900 px-5 py-2 text-sm font-semibold text-slate-300 hover:text-white transition-colors"
+                        onClick={handleExitToMenu}
+                        className="h-[48px] w-full rounded-xl border border-slate-700 bg-slate-900 px-5 text-sm font-semibold text-slate-300 hover:text-white transition-colors"
                       >
                         Exit to Menu
                       </button>
@@ -868,7 +924,7 @@ export default function App() {
                 )}
 
                 {phase === 'LOBBY' && lobby && (
-                  <div className="w-full max-w-xs text-center space-y-4">
+                  <div className="w-full max-w-[360px] text-center space-y-4">
                     <div>
                       <div className="text-xs font-semibold text-emerald-400">
                         {lobby.isPrivate ? 'Private Lobby' : 'Public Lobby'} · 1–2 Players
@@ -878,7 +934,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-slate-800 bg-slate-900/90 p-3 text-left space-y-2">
+                    <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3.5 text-left space-y-2.5">
                       {[1, 2].map((slot) => {
                         const m = lobby.members.find((x) => x.slot === slot);
                         return (
@@ -908,7 +964,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => void handleCopyLobbyInvite()}
-                          className="min-h-[44px] w-full rounded-lg border border-sky-500/50 bg-sky-500/15 px-4 py-2 text-sm font-semibold text-sky-300 hover:bg-sky-500/25 transition-colors flex items-center justify-center gap-2"
+                          className="h-[48px] w-full rounded-xl border border-sky-500/50 bg-sky-500/15 px-4 text-sm font-semibold text-sky-300 hover:bg-sky-500/25 transition-colors flex items-center justify-center gap-2"
                         >
                           {lobbyCopied ? (
                             <>
@@ -928,14 +984,14 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => multiplayerClient.startMatch()}
-                          className="min-h-[46px] w-full rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 transition-colors"
+                          className="h-[52px] w-full rounded-xl bg-emerald-500 px-5 text-base font-bold text-slate-950 hover:bg-emerald-400 transition-colors"
                         >
                           {lobby.members.length > 1
                             ? 'Start Co-op Match'
                             : 'Launch Mission (1–2 Players)'}
                         </button>
                       ) : (
-                        <p className="text-xs text-slate-300 py-1">
+                        <p className="text-sm text-slate-300 py-1.5">
                           Waiting for party leader to launch…
                         </p>
                       )}
@@ -943,7 +999,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleLeaveRoom}
-                        className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-300 hover:text-white transition-colors"
+                        className="h-[46px] w-full rounded-xl border border-slate-700 bg-slate-900 px-4 text-sm font-semibold text-slate-300 hover:text-white transition-colors"
                       >
                         Leave Lobby
                       </button>
@@ -952,17 +1008,17 @@ export default function App() {
                 )}
 
                 {(phase === 'MENU' || phase === 'GAMEOVER') && (
-                  <div className="w-full max-w-sm text-center space-y-4">
+                  <div className="w-full max-w-[380px] text-center space-y-4">
                     <div>
-                      <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white drop-shadow">
+                      <h1 className="font-display text-4xl font-extrabold tracking-tight text-white drop-shadow">
                         {phase === 'GAMEOVER' ? 'MISSION OVER' : 'NEON STARFIGHTER'}
                       </h1>
                       {phase === 'GAMEOVER' ? (
-                        <p className="mt-1.5 text-sm text-slate-200 font-mono tabular-nums">
+                        <p className="mt-1.5 text-base text-slate-200 font-mono tabular-nums">
                           Score {hud.score.toLocaleString()} · Bosses {hud.bosses}
                         </p>
                       ) : (
-                        <p className="mt-1 text-sm text-slate-300">
+                        <p className="mt-1.5 text-sm text-slate-300">
                           Pilot your jet fighter against space monster waves.
                         </p>
                       )}
@@ -970,11 +1026,11 @@ export default function App() {
 
                     {/* Interactive Jet Fighter Skin Picker */}
                     {phase === 'MENU' && (
-                      <div className="rounded-xl border border-slate-800/90 bg-slate-950/75 px-3 py-2.5">
+                      <div className="rounded-xl border border-slate-800/90 bg-slate-950/75 p-3">
                         <div className="text-xs font-medium text-slate-400 mb-2">
                           Choose Your Jet Fighter
                         </div>
-                        <div className="grid grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-4 gap-2">
                           {JET_SKINS.map((skin) => {
                             const selected = progress.jetColor === skin.color;
                             return (
@@ -988,7 +1044,7 @@ export default function App() {
                                   setProgress(updated);
                                   crazyGames.saveProgress(updated);
                                 }}
-                                className={`min-h-[40px] rounded-lg border px-1.5 py-1.5 text-[11px] font-semibold transition-all flex flex-col items-center justify-center gap-1 ${
+                                className={`h-[48px] rounded-lg border px-1.5 py-1 text-xs font-semibold transition-all flex flex-col items-center justify-center gap-1.5 ${
                                   selected
                                     ? 'border-white bg-slate-800 text-white shadow-sm'
                                     : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
@@ -1011,7 +1067,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => multiplayerClient.restartMatch()}
-                          className="min-h-[48px] w-full rounded-lg bg-emerald-500 px-5 py-3 text-sm font-bold text-slate-950 hover:bg-emerald-400 transition-colors flex items-center justify-center gap-2"
+                          className="h-[52px] w-full rounded-xl bg-emerald-500 px-5 text-base font-bold text-slate-950 hover:bg-emerald-400 transition-colors flex items-center justify-center gap-2"
                         >
                           <RotateCcw className="h-4 w-4" />
                           Play Again (Online Co-op)
@@ -1019,7 +1075,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={handleLeaveRoom}
-                          className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-300 hover:text-white transition-colors"
+                          className="h-[46px] w-full rounded-xl border border-slate-700 bg-slate-900 px-4 text-sm font-semibold text-slate-300 hover:text-white transition-colors"
                         >
                           Back to Main Menu
                         </button>
@@ -1029,7 +1085,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => startLocalGame(false)}
-                          className="min-h-[50px] w-full rounded-xl bg-sky-500 px-5 py-3 text-base font-extrabold text-slate-950 hover:bg-sky-400 active:scale-[0.99] transition-all shadow-lg shadow-sky-500/20 whitespace-nowrap"
+                          className="h-[54px] w-full rounded-xl bg-sky-500 px-5 text-base font-extrabold text-slate-950 hover:bg-sky-400 active:scale-[0.99] transition-all shadow-lg shadow-sky-500/20 whitespace-nowrap"
                         >
                           PLAY SOLO
                         </button>
@@ -1038,7 +1094,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => startLocalGame(true)}
-                            className="min-h-[46px] rounded-xl border border-slate-700 bg-slate-900/90 px-3 py-2.5 text-sm font-bold text-slate-100 hover:border-emerald-400 hover:text-emerald-300 transition-colors whitespace-nowrap"
+                            className="h-[48px] rounded-xl border border-slate-700 bg-slate-900/90 px-3 text-sm font-bold text-slate-100 hover:border-emerald-400 hover:text-emerald-300 transition-colors whitespace-nowrap"
                           >
                             2P LOCAL
                           </button>
@@ -1047,7 +1103,7 @@ export default function App() {
                             type="button"
                             disabled={connecting}
                             onClick={handleQuickMatch}
-                            className="min-h-[46px] rounded-xl bg-emerald-500 px-3 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                            className="h-[48px] rounded-xl bg-emerald-500 px-3 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
                           >
                             <Wifi className="h-4 w-4" />
                             ONLINE CO-OP
@@ -1056,8 +1112,8 @@ export default function App() {
 
                         <button
                           type="button"
-                          onClick={() => setMobilePanel('online')}
-                          className="lg:hidden min-h-[42px] w-full rounded-lg border border-slate-800 bg-slate-900/80 px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white transition-colors flex items-center justify-center gap-2"
+                          onClick={() => setActiveModal('coop')}
+                          className="h-[44px] w-full rounded-xl border border-slate-800 bg-slate-900/80 px-4 text-xs font-semibold text-slate-300 hover:text-white transition-colors flex items-center justify-center gap-2"
                         >
                           <Users className="h-4 w-4" />
                           Private Room / Invite Friends
@@ -1066,121 +1122,178 @@ export default function App() {
                     )}
 
                     <p className="text-xs text-slate-300/90">
-                      Drag anywhere on screen or use WASD / Arrows + Space
+                      Drag anywhere or use WASD / Arrows + Space
                     </p>
                   </div>
                 )}
               </div>
             )}
+            {/* On-Screen Thumb Bomb Button during active play */}
+            {phase === 'PLAYING' && hud.p1Bombs > 0 && (
+              <button
+                type="button"
+                aria-label={`Use Bomb (${hud.p1Bombs} left)`}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  handleBombAction();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleBombAction();
+                  }
+                }}
+                className="absolute bottom-3 right-3 z-20 flex h-12 min-w-[56px] items-center justify-center gap-1.5 rounded-xl border-2 border-amber-400/80 bg-slate-950/80 px-3 text-sm font-extrabold text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.35)] active:scale-95 transition-transform touch-none select-none"
+              >
+                <Bomb className="h-5 w-5 text-amber-400 shrink-0" />
+                <span className="font-mono tabular-nums">{hud.p1Bombs}</span>
+              </button>
+            )}
           </div>
+        </div>
 
-          {/* Mobile & Desktop Action Controls Bar */}
-          <div className="mt-2.5 flex w-full max-w-[480px] items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={handleBombAction}
-              disabled={phase !== 'PLAYING' || hud.p1Bombs <= 0}
-              className="min-h-[44px] flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-100 hover:border-amber-400/60 disabled:opacity-40 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation"
-            >
-              <Bomb className="h-4 w-4 text-amber-400" />
-              <span>Bomb ({hud.p1Bombs})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleAutoFire}
-              title="Auto-fire on mobile touchscreens"
-              className={`min-h-[44px] flex-1 rounded-lg border px-3 py-2 text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation ${
-                autoFireMobile
-                  ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
-                  : 'border-slate-700 bg-slate-900 text-slate-300'
-              }`}
-            >
-              <Crosshair className="h-4 w-4" />
-              <span>Auto {autoFireMobile ? 'On' : 'Off'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={togglePause}
-              disabled={phase !== 'PLAYING' && phase !== 'PAUSED'}
-              className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-100 hover:border-slate-500 disabled:opacity-40 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation"
-            >
-              {phase === 'PAUSED' ? (
-                <>
-                  <Play className="h-4 w-4" />
-                  <span>Resume</span>
-                </>
-              ) : (
-                <>
-                  <Pause className="h-4 w-4" />
-                  <span>Pause</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleSound}
-              disabled={sdkMuted}
-              title={
-                sdkMuted
-                  ? 'Audio muted by CrazyGames platform settings'
-                  : 'Toggle game audio (M)'
-              }
-              className={`min-h-[44px] rounded-lg border px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation ${
-                audioMuted
-                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                  : 'border-slate-700 bg-slate-900 text-slate-100 hover:border-slate-500'
-              } ${sdkMuted ? 'opacity-70 cursor-not-allowed' : ''}`}
-            >
-              {audioMuted ? (
-                <>
-                  <VolumeX className="h-4 w-4" />
-                  <span>{sdkMuted ? 'SDK Mute' : 'Muted'}</span>
-                </>
-              ) : (
-                <>
-                  <Volume2 className="h-4 w-4" />
-                  <span>Sound</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <p className="hidden sm:block mt-2 text-xs text-slate-500 text-center">
-            P1: WASD (+ Arrows in Solo) or touch drag · Space shoot · B bomb · P pause · M mute | P2: Arrows · Enter · R-Shift
-          </p>
-        </section>
-
-        {/* Pilot & Online Multiplayer Console Column */}
+        {/* Bottom Thumb & Keyboard Controls Bar */}
         <div
-          className={`w-full ${
-            mobilePanel === 'play' ? 'hidden lg:block' : 'block'
-          }`}
+          className="shrink-0 flex w-full items-center justify-between gap-1.5 sm:gap-2"
+          style={{ maxWidth: Math.max(arenaSize.w, 380) }}
         >
-          <PilotConsole
-            account={account}
-            progress={progress}
-            leaderboard={leaderboard}
-            cgAvailable={cgAccountAvailable}
-            cgEnv={cgEnv}
-            lobby={lobby}
-            mySlot={mySlot}
-            inviteLink={inviteUrl}
-            onlineError={onlineError}
-            connecting={connecting}
-            onUpdatePilotName={handleUpdatePilotName}
-            onPromptCrazyGamesLogin={() => void crazyGames.promptLogin()}
-            onSyncAccount={() => void syncWithBackend(progress)}
-            onQuickMatch={() => void handleQuickMatch()}
-            onCreateRoom={() => void handleCreateRoom()}
-            onJoinRoom={(code) => void handleJoinRoom(code)}
-            onStartOnlineMatch={() => multiplayerClient.startMatch()}
-            onLeaveRoom={handleLeaveRoom}
-          />
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              if (phase !== 'PLAYING' || hud.p1Bombs <= 0) return;
+              e.preventDefault();
+              handleBombAction();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleBombAction();
+              }
+            }}
+            disabled={phase !== 'PLAYING' || hud.p1Bombs <= 0}
+            className={`min-h-[42px] flex-1 min-w-0 rounded-lg border px-1.5 sm:px-3 py-2 text-[11px] sm:text-sm font-semibold disabled:opacity-40 transition-colors flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap touch-manipulation ${
+              phase === 'PLAYING' && hud.p1Bombs > 0
+                ? 'border-amber-400/70 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 active:scale-95'
+                : 'border-slate-700 bg-slate-900 text-slate-100 hover:border-amber-400/60'
+            }`}
+          >
+            <Bomb className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-400 shrink-0" />
+            <span className="truncate">Bomb ({hud.p1Bombs})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleAutoFire}
+            title="Auto-fire on mobile touchscreens"
+            className={`min-h-[42px] flex-1 min-w-0 rounded-lg border px-1.5 sm:px-3 py-2 text-[11px] sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap touch-manipulation ${
+              autoFireMobile
+                ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
+                : 'border-slate-700 bg-slate-900 text-slate-300'
+            }`}
+          >
+            <Crosshair className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+            <span className="truncate">Auto {autoFireMobile ? 'On' : 'Off'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={togglePause}
+            disabled={phase !== 'PLAYING' && phase !== 'PAUSED'}
+            className="min-h-[42px] flex-1 min-w-0 sm:flex-none rounded-lg border border-slate-700 bg-slate-900 px-1.5 sm:px-3.5 py-2 text-[11px] sm:text-sm font-semibold text-slate-100 hover:border-slate-500 disabled:opacity-40 transition-colors flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap touch-manipulation"
+          >
+            {phase === 'PAUSED' ? (
+              <>
+                <Play className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                <span className="truncate">Resume</span>
+              </>
+            ) : (
+              <>
+                <Pause className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                <span className="truncate">Pause</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleSound}
+            disabled={sdkMuted}
+            title={
+              sdkMuted
+                ? 'Audio muted by CrazyGames platform settings'
+                : 'Toggle game audio (M)'
+            }
+            className={`min-h-[42px] flex-1 min-w-0 sm:flex-none rounded-lg border px-1.5 sm:px-3.5 py-2 text-[11px] sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap touch-manipulation ${
+              audioMuted
+                ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                : 'border-slate-700 bg-slate-900 text-slate-100 hover:border-slate-500'
+            } ${sdkMuted ? 'opacity-70 cursor-not-allowed' : ''}`}
+          >
+            {audioMuted ? (
+              <>
+                <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                <span className="truncate">{sdkMuted ? 'SDK Mute' : 'Muted'}</span>
+              </>
+            ) : (
+              <>
+                <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                <span className="truncate">Sound</span>
+              </>
+            )}
+          </button>
         </div>
       </main>
+
+      {/* On-Demand Modal for Online Co-op / Pilot & Leaderboard */}
+      {activeModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setActiveModal(null)}
+        >
+          <div
+            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-800 bg-[#090e1c] p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="font-display text-sm font-bold text-slate-200">
+                {activeModal === 'coop' ? 'Online Co-op Lobby' : 'Pilot Profile & Ranks'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                aria-label="Close dialog"
+                className="min-h-[36px] min-w-[36px] rounded-lg border border-slate-800 bg-slate-900 flex items-center justify-center text-slate-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <PilotConsole
+              key={activeModal}
+              initialTab={activeModal}
+              account={account}
+              progress={progress}
+              leaderboard={leaderboard}
+              cgAvailable={cgAccountAvailable}
+              cgEnv={cgEnv}
+              lobby={lobby}
+              mySlot={mySlot}
+              inviteLink={inviteUrl}
+              onlineError={onlineError}
+              connecting={connecting}
+              onUpdatePilotName={handleUpdatePilotName}
+              onPromptCrazyGamesLogin={() => void crazyGames.promptLogin()}
+              onSyncAccount={() => void syncWithBackend(progress)}
+              onQuickMatch={() => void handleQuickMatch()}
+              onCreateRoom={() => void handleCreateRoom()}
+              onJoinRoom={(code) => void handleJoinRoom(code)}
+              onStartOnlineMatch={() => multiplayerClient.startMatch()}
+              onLeaveRoom={handleLeaveRoom}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
